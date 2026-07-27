@@ -220,6 +220,48 @@ test('関係ないキー（a）は何もしない', () => {
   assert.strictEqual(prevented, false);
 });
 
+// --- F2 / F3 / d の新規ショートカット ---
+
+test('F2: 単語選択に関係なく Gemini を新規タブで開く', () => {
+  const { opened, press } = setup({ selectionText: '' });
+  const prevented = press('F2');
+
+  assert.strictEqual(opened.length, 1, 'window.open が1回呼ばれる');
+  assert.strictEqual(opened[0].url, 'https://gemini.google.com/', 'Gemini トップを開く');
+  assert.strictEqual(opened[0].target, '_blank', '別タブで開く');
+  assert.strictEqual(prevented, true, 'consume される');
+});
+
+test('F3: 単語選択に関係なく Claude を新規タブで開く', () => {
+  const { opened, press } = setup({ selectionText: '' });
+  const prevented = press('F3');
+
+  assert.strictEqual(opened.length, 1);
+  assert.strictEqual(opened[0].url, 'https://claude.ai/', 'Claude を開く');
+  assert.strictEqual(opened[0].target, '_blank');
+  assert.strictEqual(prevented, true);
+});
+
+test('d: open_gemini_window を screenHeight 付きで送る', () => {
+  const { messages, press } = setup({ selectionText: '' });
+  const prevented = press('d');
+
+  assert.strictEqual(messages.length, 1, 'sendMessage が1回呼ばれる');
+  assert.strictEqual(messages[0].action, 'open_gemini_window');
+  assert.ok('screenHeight' in messages[0], 'screenHeight を含む');
+  assert.strictEqual(prevented, true);
+});
+
+for (const key of ['F2', 'F3', 'd']) {
+  test(`入力欄フォーカス中は ${key} を無効化する`, () => {
+    const { opened, messages, press } = setup({ selectionText: '', active: 'input' });
+    const prevented = press(key);
+    assert.strictEqual(opened.length, 0, '何も開かない');
+    assert.strictEqual(messages.length, 0, 'メッセージも送らない');
+    assert.strictEqual(prevented, false, 'イベントを止めない');
+  });
+}
+
 // ===========================================================================
 // Gemini 側の自動入力・送信（autoSubmit）
 // ===========================================================================

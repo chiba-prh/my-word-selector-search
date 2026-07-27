@@ -158,5 +158,29 @@
                 chrome.runtime.sendMessage({action: "close_active_tab"});
             }
         }
+
+        // 【dキー】Geminiを画面左に縦長のポップアップウィンドウで開く
+        // （旧 gemini-new-tab-shortcut 拡張の挙動を統合）
+        if (key === 'd') {
+            if (chrome.runtime && chrome.runtime.id) {
+                consume();
+                chrome.runtime.sendMessage({
+                    action: "open_gemini_window",
+                    screenHeight: window.screen.availHeight,
+                });
+            }
+        }
+
+        // 【F2キー】新しいタブで普通にGeminiを開く（単語選択は不要）
+        if (key === 'f2') {
+            consume();
+            window.open('https://gemini.google.com/', '_blank');
+        }
+
+        // 【F3キー】新しいタブで普通にClaudeを開く（単語選択は不要）
+        if (key === 'f3') {
+            consume();
+            window.open('https://claude.ai/', '_blank');
+        }
     }, true);
 })();

@@ -14,7 +14,8 @@ const CONTENT_JS = fs.readFileSync(path.join(__dirname, 'content.js'), 'utf8');
  * @param {object} opts
  * @param {string} opts.url            ページのURL（gemini判定用）
  * @param {string} opts.selectionText  window.getSelection().toString() が返す文字列
- * @param {'body'|'input'|'textarea'|'editable'} opts.active  フォーカス中の要素
+ * @param {'body'|'input'|'textarea'|'editable'|'none'} opts.active  フォーカス中の要素
+ *   'none' の場合は document.activeElement を null にする（Geminiページ等の実挙動を再現）
  */
 function setup(opts = {}) {
   const {
@@ -73,6 +74,10 @@ function setup(opts = {}) {
     Object.defineProperty(el, 'isContentEditable', { value: true });
     document.body.appendChild(el);
     el.focus();
+  } else if (active === 'none') {
+    // 実ブラウザでは document.activeElement が null になる場面がある。
+    // jsdom は常に body を返すので、null を返すよう上書きして再現する。
+    Object.defineProperty(document, 'activeElement', { value: null, configurable: true });
   }
 
   // --- content.js を読み込む（IIFE が実行され、リスナーが登録される）---
@@ -169,6 +174,18 @@ test('単語が無いときは consume せず、他リスナーへ伝播する�
   assert.strictEqual(opened.length, 0, '単語が無いので何も開かない');
   assert.strictEqual(prevented, false, 'defaultPrevented されない');
   assert.strictEqual(sidebarReceived, true, '他リスナーには通常通り届く');
+});
+
+test('document.activeElement が null でも例外を投げず e が機能する（Geminiページ回帰テスト）', () => {
+  const { opened, press } = setup({
+    url: 'https://gemini.google.com/app',
+    selectionText: '犬',
+    active: 'none',
+  });
+  // 例外が投げられていれば press 内の dispatch で処理が中断し opened は 0 のまま
+  const prevented = press('e');
+  assert.strictEqual(opened.length, 1, 'activeElement=null でも Gemini を開く');
+  assert.strictEqual(prevented, true);
 });
 
 // --- 入力中は無効化 ---

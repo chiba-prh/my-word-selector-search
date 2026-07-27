@@ -43,7 +43,8 @@
     function selectWord(x, y) {
         const active = document.activeElement;
         // 入力中（contenteditable等）は選択処理を行わない
-        if (["INPUT", "TEXTAREA"].includes(active.tagName) || active.isContentEditable) return null;
+        // active は null になり得る（document_start 直後や focus 未確定時）ので必ずガードする
+        if (active && (["INPUT", "TEXTAREA"].includes(active.tagName) || active.isContentEditable)) return null;
         
         const sel = window.getSelection();
         const range = document.caretRangeFromPoint(x, y);
@@ -70,7 +71,8 @@
 
         // 【重要】Geminiの入力欄でタイピングしている時はショートカットを無効化する
         // これがないと、Geminiへの質問文に「w」や「r」が含まれると誤作動します
-        if (["INPUT", "TEXTAREA"].includes(active.tagName) || active.isContentEditable) return;
+        // active は null になり得る（Geminiページ等）ので必ずガードする
+        if (active && (["INPUT", "TEXTAREA"].includes(active.tagName) || active.isContentEditable)) return;
 
         // 修飾キー（Ctrl/Alt/Meta）が押されている時は、ブラウザ標準ショートカットを尊重して無効化
         if (e.ctrlKey || e.altKey || e.metaKey) return;

@@ -219,3 +219,94 @@ test('関係ないキー（a）は何もしない', () => {
   assert.strictEqual(messages.length, 0);
   assert.strictEqual(prevented, false);
 });
+
+// ===========================================================================
+// Gemini 側の自動入力・送信（autoSubmit）
+// ===========================================================================
+
+const { VirtualConsole } = require('jsdom');
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Gemini ページ相当の DOM を組んで content.js を読み込む。
+ * bodyHtml に入力欄や送信ボタンを配置して各ケースを再現する。
+ */
+function setupGemini(bodyHtml, { url = 'https://gemini.google.com/app' } = {}) {
+  // execCommand 等の未実装警告を握りつぶすため、リスナ無しの VirtualConsole を使う
+  const dom = new JSDOM(`<!DOCTYPE html><body>${bodyHtml}</body>`, {
+    url,
+    runScripts: 'outside-only',
+    pretendToBeVisual: true,
+    virtualConsole: new VirtualConsole(),
+  });
+  const { window } = dom;
+  window.eval(CONTENT_JS);
+  return { window, document: window.document, api: window.__wordSelectorGemini };
+}
+
+test('findEditor: .ql-editor が見つかる', () => {
+  const { api, document } = setupGemini('<div class="ql-editor" contenteditable="true"></div>');
+  assert.ok(api.findEditor(), 'エディタを検出');
+  assert.strictEqual(api.findEditor(), document.querySelector('.ql-editor'));
+});
+
+test('findEditor: .ql-editor が無くても contenteditable div をフォールバックで見つける', () => {
+  const { api } = setupGemini('<div contenteditable="true" id="fallback"></div>');
+  assert.ok(api.findEditor(), 'フォールバックで検出');
+  assert.strictEqual(api.findEditor().id, 'fallback');
+});
+
+test('findSendButton: aria-label が「送信」でも「Send」でも見つかる', () => {
+  const jp = setupGemini('<button aria-label="送信">x</button>');
+  assert.ok(jp.api.findSendButton());
+  const en = setupGemini('<button aria-label="Send message">x</button>');
+  assert.ok(en.api.findSendButton());
+});
+
+test('insertText: execCommand が使えない環境では input イベントで確実に流し込む', () => {
+  const { api, document } = setupGemini('<div class="ql-editor" contenteditable="true"></div>');
+  const editor = document.querySelector('.ql-editor');
+  let inputFired = false;
+  editor.addEventListener('input', () => { inputFired = true; });
+
+  api.insertText(editor, 'テスト質問');
+
+  assert.strictEqual(editor.textContent, 'テスト質問', 'テキストが入力される');
+  assert.strictEqual(inputFired, true, 'input イベントが発火する');
+});
+
+test('trySubmit: エディタがあれば入力し、送信ボタンをクリックする', async () => {
+  const { api, document } = setupGemini(
+    '<div class="ql-editor" contenteditable="true"></div>' +
+    '<button aria-label="送信">send</button>',
+  );
+  let clicked = false;
+  document.querySelector('button').addEventListener('click', () => { clicked = true; });
+
+  const ok = api.trySubmit('犬 とは？');
+  assert.strictEqual(ok, true, '試行成功を返す');
+  assert.strictEqual(document.querySelector('.ql-editor').textContent, '犬 とは？', '入力される');
+
+  await delay(600); // trySubmit 内の送信 setTimeout(400) を待つ
+  assert.strictEqual(clicked, true, '送信ボタンがクリックされる');
+});
+
+test('trySubmit: 送信ボタンが見つからないときは Enter キーで送信する（旧バグの回帰テスト）', async () => {
+  // ★ 送信ボタンが無い＝旧コードでは入力すらされなかったケース
+  const { api, document } = setupGemini('<div class="ql-editor" contenteditable="true"></div>');
+  const editor = document.querySelector('.ql-editor');
+  let enterPressed = false;
+  editor.addEventListener('keydown', (e) => { if (e.key === 'Enter') enterPressed = true; });
+
+  const ok = api.trySubmit('猫 とは？');
+  assert.strictEqual(ok, true);
+  assert.strictEqual(editor.textContent, '猫 とは？', '送信ボタンが無くても入力される');
+
+  await delay(600);
+  assert.strictEqual(enterPressed, true, 'Enter キーで送信される');
+});
+
+test('trySubmit: エディタがまだ無いときは false（ポーリング継続）', () => {
+  const { api } = setupGemini('<div>まだ描画されていない</div>');
+  assert.strictEqual(api.trySubmit('犬 とは？'), false);
+});

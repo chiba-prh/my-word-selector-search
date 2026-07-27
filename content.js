@@ -4,29 +4,70 @@
     // --- 1. Geminiサイト上での自動送信処理 ---
     // ここで return しないように変更しました
     if (location.hostname === 'gemini.google.com') {
+        // 入力欄（Quillエディタ）を探す。DOM変更に備えて複数のセレクタでフォールバック。
+        const findEditor = () =>
+            document.querySelector('.ql-editor[contenteditable="true"]') ||
+            document.querySelector('rich-textarea [contenteditable="true"]') ||
+            document.querySelector('div[contenteditable="true"]');
+
+        // 送信ボタンを探す。aria-label は言語やUI更新で変わるため複数候補を試す。
+        const findSendButton = () =>
+            document.querySelector('button[aria-label*="送信"]') ||
+            document.querySelector('button[aria-label*="Send"]') ||
+            document.querySelector('button.send-button') ||
+            document.querySelector('button[mattooltip*="送信"]');
+
+        // エディタにテキストを入れる。execCommand が使えない環境では input イベントで流し込む。
+        function insertText(editor, text) {
+            editor.focus();
+            let ok = false;
+            try { ok = document.execCommand('insertText', false, text); } catch (e) {}
+            if (!ok || editor.textContent.trim() === '') {
+                editor.textContent = text;
+                editor.dispatchEvent(new InputEvent('input', {
+                    bubbles: true, cancelable: true, inputType: 'insertText', data: text,
+                }));
+            }
+        }
+
+        // 送信する。ボタンがあればクリック、無ければ Enter キーで送信。
+        function submit(editor) {
+            const btn = findSendButton();
+            if (btn && !btn.disabled) {
+                btn.click();
+            } else {
+                editor.dispatchEvent(new KeyboardEvent('keydown', {
+                    key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true,
+                }));
+            }
+        }
+
+        // 1回の試行：エディタが見つかれば入力し、少し待ってから送信。成否を返す。
+        // ※ 送信ボタンの有無に入力を依存させない（見つからないと入力すらされない旧バグの修正）。
+        function trySubmit(query) {
+            const editor = findEditor();
+            if (!editor) return false;
+            insertText(editor, query);
+            setTimeout(() => {
+                submit(editor);
+                const cleanUrl = location.protocol + "//" + location.host + location.pathname;
+                history.replaceState({ path: cleanUrl }, '', cleanUrl);
+            }, 400);
+            return true;
+        }
+
         const autoSubmit = () => {
-            const params = new URLSearchParams(window.location.search);
-            const query = params.get('q');
+            const query = new URLSearchParams(location.search).get('q');
             if (!query) return;
 
             const timer = setInterval(() => {
-                const inputField = document.querySelector('.ql-editor[contenteditable="true"]');
-                const sendButton = document.querySelector('button[aria-label*="送信"], button[aria-label*="Send"]');
-
-                if (inputField && sendButton) {
-                    clearInterval(timer);
-                    inputField.focus();
-                    document.execCommand('insertText', false, query);
-
-                    setTimeout(() => {
-                        sendButton.click();
-                        const cleanUrl = window.location.protocol + "//" + window.location.host + window.location.pathname;
-                        window.history.replaceState({path: cleanUrl}, '', cleanUrl);
-                    }, 300);
-                }
+                if (trySubmit(query)) clearInterval(timer);
             }, 500);
-            setTimeout(() => clearInterval(timer), 10000);
+            setTimeout(() => clearInterval(timer), 15000);
         };
+
+        // テスト用に内部関数を公開（本番動作には影響しない）
+        window.__wordSelectorGemini = { findEditor, findSendButton, insertText, submit, trySubmit };
 
         if (document.readyState === 'complete') autoSubmit();
         else window.addEventListener('load', autoSubmit);

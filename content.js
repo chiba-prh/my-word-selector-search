@@ -67,10 +67,13 @@
 
     window.addEventListener('keydown', (e) => {
         const active = document.activeElement;
-        
+
         // 【重要】Geminiの入力欄でタイピングしている時はショートカットを無効化する
         // これがないと、Geminiへの質問文に「w」や「r」が含まれると誤作動します
         if (["INPUT", "TEXTAREA"].includes(active.tagName) || active.isContentEditable) return;
+
+        // 修飾キー（Ctrl/Alt/Meta）が押されている時は、ブラウザ標準ショートカットを尊重して無効化
+        if (e.ctrlKey || e.altKey || e.metaKey) return;
 
         const key = e.key.toLowerCase();
         function getTargetWord() {
@@ -79,16 +82,27 @@
             return word;
         }
 
+        // ショートカットを処理したら、サイドバー等の他リスナーへ伝播させないよう即座に止める
+        function consume() {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+        }
+
         // 【wキー】Google検索
         if (key === 'w') {
             const word = getTargetWord();
-            if (word) window.open(`https://www.google.com/search?q=${encodeURIComponent(word)}`, '_blank');
+            if (word) {
+                consume();
+                window.open(`https://www.google.com/search?q=${encodeURIComponent(word)}`, '_blank');
+            }
         }
 
-        // 【rキー】Geminiでさらに検索
+        // 【eキー】Geminiでさらに検索
         if (key === 'e') {
             const word = getTargetWord();
             if (word) {
+                consume();
                 const prompt = `${word} とは？`;
                 window.open(`https://gemini.google.com/app?q=${encodeURIComponent(prompt)}`, '_blank');
             }
@@ -97,6 +111,7 @@
         // 【qキー】タブを閉じる
         if (key === 'q') {
             if (chrome.runtime && chrome.runtime.id) {
+                consume();
                 chrome.runtime.sendMessage({action: "close_active_tab"});
             }
         }

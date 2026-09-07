@@ -30,29 +30,54 @@
             }
         }
 
-        // 送信する。ボタンがあればクリック、無ければ Enter キーで送信。
+        // 送信を1回試みる。実際に送信できたら true、まだできなければ false を返す。
         function submit(editor) {
             const btn = findSendButton();
-            if (btn && !btn.disabled) {
+            if (btn) {
+                // テキストが未登録の間、送信ボタンは disabled のまま。
+                // その場合は false を返してリトライに委ね、有効化され次第クリックする。
+                // （サイドバー＝Gemini/Claudeの側面パネル併用時に、描画が遅れて
+                //   「タブは開くが送信されない」問題への対策）
+                const disabled = btn.disabled || btn.getAttribute('aria-disabled') === 'true';
+                if (disabled) return false;
                 btn.click();
-            } else {
-                editor.dispatchEvent(new KeyboardEvent('keydown', {
-                    key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true,
-                }));
+                return true;
             }
+            // 送信ボタンが見つからない環境では Enter キーで送信する。
+            editor.dispatchEvent(new KeyboardEvent('keydown', {
+                key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true,
+            }));
+            return true;
         }
 
-        // 1回の試行：エディタが見つかれば入力し、少し待ってから送信。成否を返す。
+        // 1回の試行：エディタが見つかれば入力し、送信をリトライしながら試みる。成否を返す。
         // ※ 送信ボタンの有無に入力を依存させない（見つからないと入力すらされない旧バグの修正）。
+        // ※ 送信ボタンが有効化されるまで（またはタイムアウトまで）繰り返しクリックを試みる
+        //   （側面パネル併用時などに1回きりの送信が空振りする問題の対策）。
         function trySubmit(query) {
             const editor = findEditor();
             if (!editor) return false;
             insertText(editor, query);
-            setTimeout(() => {
-                submit(editor);
+
+            let attempts = 0;
+            const MAX_ATTEMPTS = 30; // 400ms + 30×300ms ≒ 9.4秒まで送信を試み続ける
+            const clearUrl = () => {
                 const cleanUrl = location.protocol + "//" + location.host + location.pathname;
                 history.replaceState({ path: cleanUrl }, '', cleanUrl);
-            }, 400);
+            };
+
+            const attempt = () => {
+                // モデル未登録で送信ボタンが有効化されない／再描画で消えたケースに備え、
+                // エディタが空なら入力し直す。
+                const ed = findEditor() || editor;
+                if (ed.textContent.trim() === '') insertText(ed, query);
+
+                if (submit(ed)) { clearUrl(); return; }              // 送信成功
+                if (++attempts >= MAX_ATTEMPTS) { clearUrl(); return; } // 諦める（URLは掃除）
+                setTimeout(attempt, 300);
+            };
+
+            setTimeout(attempt, 400);
             return true;
         }
 

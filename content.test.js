@@ -352,3 +352,56 @@ test('trySubmit: エディタがまだ無いときは false（ポーリング継
   const { api } = setupGemini('<div>まだ描画されていない</div>');
   assert.strictEqual(api.trySubmit('犬 とは？'), false);
 });
+
+test('trySubmit: 送信ボタンが最初 disabled でも、有効化されたらリトライでクリックする（側面パネル併用時の未送信対策）', async () => {
+  // 側面パネル併用時など、描画が遅れてテキスト登録前は送信ボタンが disabled のケースを再現
+  const { api, document } = setupGemini(
+    '<div class="ql-editor" contenteditable="true"></div>' +
+    '<button aria-label="送信" disabled>send</button>',
+  );
+  const editor = document.querySelector('.ql-editor');
+  const btn = document.querySelector('button');
+  let clicked = false;
+  let enterPressed = false;
+  btn.addEventListener('click', () => { clicked = true; });
+  editor.addEventListener('keydown', (e) => { if (e.key === 'Enter') enterPressed = true; });
+
+  api.trySubmit('犬 とは？');
+
+  // 最初の送信タイミング(400ms)ではまだ disabled → クリックされない
+  await delay(500);
+  assert.strictEqual(clicked, false, 'disabled の間はクリックしない');
+  assert.strictEqual(enterPressed, false, 'disabled ボタンがあるうちは Enter で暴発しない');
+
+  // テキストが登録され送信ボタンが有効化されたと仮定
+  btn.disabled = false;
+
+  // リトライ(300ms間隔)で有効化を検知してクリックされる
+  await delay(700);
+  assert.strictEqual(clicked, true, '有効化後にリトライでクリックされる');
+});
+
+test('submit: aria-disabled="true" の送信ボタンはクリックせず false を返す', () => {
+  const { api, document } = setupGemini(
+    '<div class="ql-editor" contenteditable="true"></div>' +
+    '<button aria-label="送信" aria-disabled="true">send</button>',
+  );
+  const editor = document.querySelector('.ql-editor');
+  let clicked = false;
+  document.querySelector('button').addEventListener('click', () => { clicked = true; });
+
+  const sent = api.submit(editor);
+  assert.strictEqual(sent, false, 'まだ送信できないので false');
+  assert.strictEqual(clicked, false, 'aria-disabled のボタンはクリックしない');
+});
+
+test('submit: 送信ボタンが無ければ Enter を送って true を返す', () => {
+  const { api, document } = setupGemini('<div class="ql-editor" contenteditable="true"></div>');
+  const editor = document.querySelector('.ql-editor');
+  let enterPressed = false;
+  editor.addEventListener('keydown', (e) => { if (e.key === 'Enter') enterPressed = true; });
+
+  const sent = api.submit(editor);
+  assert.strictEqual(sent, true);
+  assert.strictEqual(enterPressed, true);
+});
